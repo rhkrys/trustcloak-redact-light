@@ -21,10 +21,19 @@ fn version_prints_name_and_version() {
 }
 
 #[test]
-fn help_mentions_local_and_redact() {
+fn help_shows_usage_and_local_processing() {
+    cli().arg("--help").assert().success().stdout(
+        predicate::str::contains("Usage: trustcloak-redact-light")
+            .and(predicate::str::contains("on your own computer"))
+            .and(predicate::str::contains("nothing is uploaded")),
+    );
+}
+
+#[test]
+fn unknown_flag_fails_with_error() {
     cli()
-        .arg("--help")
+        .arg("--no-such-flag")
         .assert()
-        .success()
-        .stdout(predicate::str::contains("local").and(predicate::str::contains("redact")));
+        .failure()
+        .stderr(predicate::str::contains("error"));
 }
