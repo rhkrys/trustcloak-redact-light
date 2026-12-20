@@ -20,8 +20,12 @@ open-source app to load unknown native code.
 - **Out of scope for this repository:** live stream sources, an encrypted-original vault and
   audited unlock, webhooks and audit logs, industry profiles, hosted deployment. The traits leave
   room for them; no code for them lives here.
-- Trait errors use `PluginError`, whose messages are static strings, so implementations cannot
-  leak recognised text through errors. Events carry stages and counts only.
+- Trait errors use `PluginError`. Its variants hold only static strings, an `io::ErrorKind`
+  or an already sanitised sidecar error; there is no source chain that could carry an
+  arbitrary message, so implementations cannot leak recognised text through errors. Events
+  carry stages and counts only.
+- Traits are object-safe and `Send + Sync`. Per-frame calls reuse caller buffers: a source
+  fills a caller-owned `Frame`, and detectors and classifiers append to a caller-owned `Vec`.
 
 ## Consequences
 
