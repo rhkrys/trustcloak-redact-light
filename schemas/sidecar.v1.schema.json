@@ -48,16 +48,14 @@
           "description": "The user sets a track to blur or keep (decision source becomes `user`).",
           "properties": {
             "decision": {
-              "$ref": "#/$defs/Decision",
-              "description": "New decision."
+              "$ref": "#/$defs/Decision"
             },
             "op": {
               "const": "set_decision",
               "type": "string"
             },
             "track": {
-              "$ref": "#/$defs/TrackId",
-              "description": "Track to change."
+              "$ref": "#/$defs/TrackId"
             }
           },
           "required": [
@@ -76,8 +74,7 @@
               "type": "string"
             },
             "track": {
-              "$ref": "#/$defs/TrackId",
-              "description": "Face track to keep."
+              "$ref": "#/$defs/TrackId"
             }
           },
           "required": [
@@ -95,8 +92,7 @@
               "type": "string"
             },
             "track": {
-              "$ref": "#/$defs/Track",
-              "description": "The new track."
+              "$ref": "#/$defs/Track"
             }
           },
           "required": [
@@ -110,7 +106,6 @@
           "description": "The user moves or resizes a track's boxes.",
           "properties": {
             "keyframes": {
-              "description": "Its new keyframes.",
               "items": {
                 "$ref": "#/$defs/Keyframe"
               },
@@ -121,8 +116,7 @@
               "type": "string"
             },
             "track": {
-              "$ref": "#/$defs/TrackId",
-              "description": "Track to change."
+              "$ref": "#/$defs/TrackId"
             }
           },
           "required": [
@@ -170,6 +164,16 @@
         {
           "const": "API_KEY",
           "description": "API key or other secret.",
+          "type": "string"
+        },
+        {
+          "const": "ADDRESS",
+          "description": "Street address (reported by the optional v2 classifier).",
+          "type": "string"
+        },
+        {
+          "const": "PERSON_NAME",
+          "description": "Person's name (reported by the optional v2 classifier).",
           "type": "string"
         }
       ]
@@ -234,7 +238,7 @@
       "type": "object"
     },
     "Keyframe": {
-      "description": "One box at one frame: `[frame, x, y, w, h, conf]` in JSON.\n\nCoordinates are pixels in the coded (unrotated) frame. `x` and `y` may be negative or\nreach past the frame edge after padding; `w` and `h` are always positive.",
+      "description": "One box at one frame: `[frame, x, y, w, h, conf]`.\n\nCoordinates are pixels in the coded (unrotated) frame. `x` and `y` may be negative or\nreach past the frame edge after padding, but the box must touch the frame; `w` and `h` are\nalways positive.",
       "maxItems": 6,
       "minItems": 6,
       "prefixItems": [
@@ -303,7 +307,7 @@
     },
     "Revision": {
       "additionalProperties": false,
-      "description": "A numbered group of edits. Revisions are only ever appended, never changed or removed.",
+      "description": "A numbered group of edits. Numbers run 1, 2, 3 ...; times never go backwards.",
       "properties": {
         "created_at_unix_ms": {
           "format": "uint64",
@@ -347,9 +351,9 @@
       "description": "Analysis settings the sidecar was produced with.",
       "properties": {
         "box_padding_percent": {
-          "description": "Padding added around each box, in percent of its size.",
+          "description": "Padding added around each box, in percent of its size (at most 100).",
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
@@ -368,8 +372,9 @@
           "type": "boolean"
         },
         "hold_frames": {
-          "description": "Frames a box is held after its track is lost.",
+          "description": "Frames a box is held after its track is lost (at most 300).",
           "format": "uint32",
+          "maximum": 300,
           "minimum": 0,
           "type": "integer"
         },
@@ -478,7 +483,7 @@
     },
     "Track": {
       "additionalProperties": false,
-      "description": "One object followed through the video.\n\nInvariants, checked on every construction and on deserialization:\n- at least one keyframe, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- `keep` is never an automatic decision; `creator_mark` means keep on a face track;\n- manual tracks always have decision source `user`.",
+      "description": "One object followed through the video.\n\nInvariants, checked in Rust after parsing (the JSON Schema cannot express them):\n- 1 to 500,000 keyframes, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- manual tracks have decision source `user`; `auto` never keeps; `creator_mark` means keep\n  on a face track.",
       "properties": {
         "class": {
           "$ref": "#/$defs/TrackClass"
@@ -577,13 +582,12 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "TrustCloak Redact Light sidecar, schema v1.\n\nBuilt with [`Sidecar::new`], edited only by appending revisions with\n[`Sidecar::with_revision`], which returns a new value.",
+  "description": "TrustCloak Redact Light sidecar, schema v1.\n\nRules the schema cannot express are checked in Rust after parsing: see the `Track`,\n`Revision` and `Settings` descriptions, and the limits in the documentation.",
   "properties": {
     "header": {
       "$ref": "#/$defs/Header"
     },
     "revisions": {
-      "default": [],
       "items": {
         "$ref": "#/$defs/Revision"
       },

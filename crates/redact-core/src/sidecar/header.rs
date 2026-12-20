@@ -6,7 +6,8 @@ use std::num::NonZeroU32;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
-use super::{Confidence, ModelId, ProfileId, Sha256, SidecarError, Version};
+use super::limits::{MAX_HOLD_FRAMES, MAX_PADDING_PERCENT};
+use super::{Confidence, Keyframe, ModelId, ProfileId, Sha256, SidecarError, Version};
 
 /// The sidecar schema version this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -33,7 +34,7 @@ impl TryFrom<u32> for SchemaVersion {
         if value == SCHEMA_VERSION {
             Ok(Self(value))
         } else {
-            Err(SidecarError::UnsupportedSchemaVersion(value))
+            Err(SidecarError::UnsupportedSchemaVersion)
         }
     }
 }
@@ -64,7 +65,7 @@ impl Rotation {
     pub fn new(degrees: u16) -> Result<Self, SidecarError> {
         match degrees {
             0 | 90 | 180 | 270 => Ok(Self(degrees)),
-            other => Err(SidecarError::InvalidRotation(other)),
+            _ => Err(SidecarError::InvalidRotation),
         }
     }
 
@@ -126,6 +127,37 @@ pub struct SourceInfo {
     pub rotation: Rotation,
 }
 
+/// Extra frames allowed past the end computed from duration and frame rate, in percent.
+/// Variable-frame-rate files can hold a few more frames than the average rate suggests.
+const FRAME_SLACK_PERCENT: u128 = 5;
+/// Extra frames always allowed past the computed end, for rounding.
+const FRAME_SLACK_MIN: u128 = 2;
+const MS_PER_SECOND: u128 = 1_000;
+
+impl SourceInfo {
+    /// Highest frame number a keyframe may use, or `None` when the duration is unknown (0).
+    pub fn last_allowed_frame(&self) -> Option<u64> {
+        if self.duration_ms == 0 {
+            return None;
+        }
+        let expected = u128::from(self.duration_ms) * u128::from(self.fps.num.get())
+            / (u128::from(self.fps.den.get()) * MS_PER_SECOND);
+        let slack = (expected * FRAME_SLACK_PERCENT / 100).max(FRAME_SLACK_MIN);
+        Some(u64::try_from(expected + slack).unwrap_or(u64::MAX))
+    }
+
+    /// True if the keyframe is within the video's length and its box touches the frame.
+    pub fn contains(&self, keyframe: &Keyframe) -> bool {
+        let in_time = self
+            .last_allowed_frame()
+            .is_none_or(|last| keyframe.frame() <= last);
+        in_time
+            && keyframe
+                .bbox()
+                .overlaps_frame(self.width.get(), self.height.get())
+    }
+}
+
 /// What on-screen text is redacted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -156,10 +188,27 @@ pub struct Settings {
     pub face_sample_every: NonZeroU32,
     /// Run OCR and the plate detector every N frames.
     pub text_sample_every: NonZeroU32,
-    /// Padding added around each box, in percent of its size.
+    /// Padding added around each box, in percent of its size (at most 100).
+    #[schemars(range(max = 100))]
     pub box_padding_percent: u8,
-    /// Frames a box is held after its track is lost.
+    /// Frames a box is held after its track is lost (at most 300).
+    #[schemars(range(max = 300))]
     pub hold_frames: u32,
+}
+
+impl Settings {
+    /// Checks the ranges the types cannot express.
+    pub fn validate(&self) -> Result<(), SidecarError> {
+        if self.box_padding_percent > MAX_PADDING_PERCENT {
+            return Err(SidecarError::InvalidSettings(
+                "box_padding_percent too large",
+            ));
+        }
+        if self.hold_frames > MAX_HOLD_FRAMES {
+            return Err(SidecarError::InvalidSettings("hold_frames too large"));
+        }
+        Ok(())
+    }
 }
 
 /// A model file used during analysis, pinned by hash.

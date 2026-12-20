@@ -178,10 +178,8 @@ fn check_node(node: &Value, path: &str, problems: &mut Vec<String>) {
             check_node(child, &format!("{path}/properties/{name}"), problems);
         }
     }
-    for single in ["items"] {
-        if let Some(child) = map.get(single) {
-            check_node(child, &format!("{path}/{single}"), problems);
-        }
+    if let Some(child) = map.get("items") {
+        check_node(child, &format!("{path}/items"), problems);
     }
     for list in ["prefixItems", "oneOf", "anyOf", "allOf"] {
         if let Some(Value::Array(children)) = map.get(list) {

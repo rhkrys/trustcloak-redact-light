@@ -132,7 +132,7 @@ fn replace_keyframes_updates_confidence_range() {
 fn empty_revision_is_rejected() {
     let result = sample_sidecar().with_revision(T0, Vec::new());
 
-    assert!(matches!(result, Err(SidecarError::EmptyRevision { .. })));
+    assert!(matches!(result, Err(SidecarError::EmptyRevision)));
 }
 
 #[test]

@@ -20,9 +20,12 @@ const SHA256_HEX_LEN: usize = 64;
 /// Most numeric parts in a version (`1.2.3.4`).
 const MAX_VERSION_PARTS: usize = 4;
 
-const SHA256_PATTERN: &str = "^[0-9a-f]{64}$";
-const ID_PATTERN: &str = "^[a-z0-9][a-z0-9._-]{0,63}$";
-const VERSION_PATTERN: &str = r"^[0-9]+(\.[0-9]+){0,3}(-(alpha|beta|rc)(\.[0-9]+)?)?$";
+/// Pattern every SHA-256 value matches.
+pub const SHA256_PATTERN: &str = "^[0-9a-f]{64}$";
+/// Pattern every model and profile id matches.
+pub const ID_PATTERN: &str = "^[a-z0-9][a-z0-9._-]{0,63}$";
+/// Pattern every version matches.
+pub const VERSION_PATTERN: &str = r"^[0-9]+(\.[0-9]+){0,3}(-(alpha|beta|rc)(\.[0-9]+)?)?$";
 
 fn is_sha256(value: &str) -> bool {
     value.len() == SHA256_HEX_LEN

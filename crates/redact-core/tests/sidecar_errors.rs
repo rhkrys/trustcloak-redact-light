@@ -16,6 +16,16 @@ fn parse(value: &Value) -> Result<Sidecar, SidecarError> {
     Sidecar::from_json(&value.to_string())
 }
 
+/// Sets (or adds) the field at `pointer`.
+fn set_field(value: &mut Value, pointer: &str, new: Value) {
+    let (parent, key) = pointer.rsplit_once('/').expect("pointer has a parent");
+    value
+        .pointer_mut(parent)
+        .and_then(Value::as_object_mut)
+        .expect("parent object exists")
+        .insert(key.to_owned(), new);
+}
+
 fn assert_hidden(error: &SidecarError, secret: &str, place: &str) {
     let shown = error.to_string();
     let debug = format!("{error:?}");
@@ -126,9 +136,10 @@ fn rejected_numbers_never_appear_in_errors() {
 
 #[test]
 fn syntax_errors_report_only_position_and_category() {
-    let error = Sidecar::from_json(&format!("{{\"{SENTINEL}\" 1}}")).expect_err("bad JSON");
+    let error = Sidecar::from_json(&format!("{{\"header\": {SENTINEL}}}")).expect_err("bad JSON");
 
     assert_hidden(&error, SENTINEL, "syntax");
+    assert!(matches!(error, SidecarError::Json { .. }), "{error:?}");
     assert!(matches!(
         error,
         SidecarError::Json {
@@ -161,9 +172,9 @@ fn cross_field_problems_in_files_get_precise_errors() {
             SidecarError::AutoKeepNotAllowed(TrackId::new(2)),
         ),
         (
-            "/tracks/0/entity_type",
-            json!("EMAIL"),
-            SidecarError::EntityTypeNotAllowed(TrackId::new(1)),
+            "/tracks/2/class",
+            json!("face"),
+            SidecarError::EntityTypeNotAllowed(TrackId::new(3)),
         ),
         (
             "/tracks/0/max_confidence",
@@ -183,7 +194,7 @@ fn cross_field_problems_in_files_get_precise_errors() {
     ];
     for (pointer, bad, expected) in cases {
         let mut value = fixture_value();
-        *value.pointer_mut(pointer).expect("field exists") = bad;
+        set_field(&mut value, pointer, bad);
 
         assert_eq!(parse(&value).expect_err("must fail"), expected, "{pointer}");
     }

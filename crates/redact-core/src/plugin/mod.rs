@@ -7,7 +7,11 @@
 //!
 //! Rules for every implementation:
 //! - never write recognised text or face data to disk, logs or errors;
-//! - when unsure, report more (detectors) or fail (sinks), never less.
+//! - when unsure, report more (detectors) or fail (sinks), never less;
+//! - reuse the caller's buffers: frames and result lists are passed in, not returned, so the
+//!   per-frame loop does not allocate.
+//!
+//! All traits are object-safe and `Send + Sync`.
 
 mod error;
 mod events;
@@ -21,12 +25,13 @@ pub use events::{PipelineEvent, Stage};
 pub use text::EntityMatch;
 
 /// Produces decoded frames, for example from a video file through ffmpeg.
-pub trait FrameSource: Send {
+pub trait FrameSource: Send + Sync {
     /// Facts about the source, known before the first frame.
     fn source_info(&self) -> &SourceInfo;
 
-    /// The next frame, or `None` at the end of the stream.
-    fn next_frame(&mut self) -> Result<Option<Frame>, PluginError>;
+    /// Fills `frame` with the next frame (using [`Frame::reset`] and [`Frame::data_mut`]) and
+    /// returns `true`, or returns `false` at the end of the stream.
+    fn next_frame(&mut self, frame: &mut Frame) -> Result<bool, PluginError>;
 }
 
 /// Receives rendered frames, for example an MP4 writer.
@@ -35,7 +40,7 @@ pub trait FrameSource: Send {
 /// returns `Ok`. Dropping a sink without a successful `finish` must discard partial output.
 ///
 /// [`finish`]: OutputSink::finish
-pub trait OutputSink: Send {
+pub trait OutputSink: Send + Sync {
     /// Writes one rendered frame. Frames arrive in order.
     fn write_frame(&mut self, frame: &Frame) -> Result<(), PluginError>;
 
@@ -61,16 +66,17 @@ pub trait EventHook: Send + Sync {
 }
 
 /// Finds objects to redact in a frame.
-pub trait Detector: Send {
+pub trait Detector: Send + Sync {
     /// Model the detector runs, recorded in the sidecar header. `None` for rule-based detectors.
     fn model(&self) -> Option<&ModelRef>;
 
     /// Classes this detector can report.
     fn classes(&self) -> &[TrackClass];
 
-    /// Detections in `frame`. When unsure, report the detection: the tracker and review can
-    /// drop it later, but a missed bystander cannot be fixed.
-    fn detect(&mut self, frame: &Frame) -> Result<Vec<Detection>, PluginError>;
+    /// Appends the detections in `frame` to `out` (the caller clears it between frames).
+    /// When unsure, report the detection: the tracker and review can drop it later, but a
+    /// missed bystander cannot be fixed.
+    fn detect(&mut self, frame: &Frame, out: &mut Vec<Detection>) -> Result<(), PluginError>;
 }
 
 /// Finds personal details in one line of recognised text.
@@ -78,10 +84,11 @@ pub trait Detector: Send {
 /// The text exists only in memory for the length of the call. Results are byte ranges and
 /// entity types, never the text. The optional v2 address and name helper implements this over
 /// a local JSON stdin/stdout protocol; see `docs/adr/0005-text-classifier-protocol.md`.
-pub trait TextClassifier: Send {
+pub trait TextClassifier: Send + Sync {
     /// Entity types this classifier can report.
     fn entity_types(&self) -> &[EntityType];
 
-    /// Matches in `text`. Implementations must not store, log or return the text.
-    fn classify(&mut self, text: &str) -> Result<Vec<EntityMatch>, PluginError>;
+    /// Appends the matches in `text` to `out`. Implementations must not store, log or return
+    /// the text.
+    fn classify(&mut self, text: &str, out: &mut Vec<EntityMatch>) -> Result<(), PluginError>;
 }

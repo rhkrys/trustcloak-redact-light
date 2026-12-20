@@ -1,10 +1,10 @@
 //! Tracks: one object followed through the video, with its boxes and blur decision.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use schemars::JsonSchema;
-
-use super::{Confidence, SidecarError, TrackId};
+use super::limits::MAX_KEYFRAMES_PER_TRACK;
+use super::{BoundingBox, Confidence, Limit, SidecarError, TrackId};
 
 /// What kind of thing a track follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -43,6 +43,10 @@ pub enum EntityType {
     UrlToken,
     /// API key or other secret.
     ApiKey,
+    /// Street address (reported by the optional v2 classifier).
+    Address,
+    /// Person's name (reported by the optional v2 classifier).
+    PersonName,
 }
 
 /// Whether a track is blurred in the output. Blur is the default.
@@ -71,23 +75,17 @@ pub enum DecisionSource {
 
 type KeyframeTuple = (u64, f32, f32, f32, f32, Confidence);
 
-/// One box at one frame: `[frame, x, y, w, h, conf]` in JSON.
-///
-/// Coordinates are pixels in the coded (unrotated) frame. `x` and `y` may be negative or
-/// reach past the frame edge after padding; `w` and `h` are always positive.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(try_from = "KeyframeTuple", into = "KeyframeTuple")]
+/// One box at one frame. Serialized as `[frame, x, y, w, h, conf]`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(into = "KeyframeTuple")]
 pub struct Keyframe {
     frame: u64,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
+    bbox: BoundingBox,
     conf: Confidence,
 }
 
 impl Keyframe {
-    /// Checks and builds a keyframe.
+    /// Checks and builds a keyframe. Box rules are those of [`BoundingBox::new`].
     pub fn new(
         frame: u64,
         x: f32,
@@ -96,18 +94,9 @@ impl Keyframe {
         h: f32,
         conf: Confidence,
     ) -> Result<Self, SidecarError> {
-        if !(x.is_finite() && y.is_finite()) {
-            return Err(SidecarError::InvalidKeyframe("position must be finite"));
-        }
-        if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
-            return Err(SidecarError::InvalidKeyframe("size must be positive"));
-        }
         Ok(Self {
             frame,
-            x,
-            y,
-            w,
-            h,
+            bbox: BoundingBox::new(x, y, w, h)?,
             conf,
         })
     }
@@ -122,9 +111,14 @@ impl Keyframe {
         self.frame
     }
 
+    /// The box.
+    pub const fn bbox(&self) -> BoundingBox {
+        self.bbox
+    }
+
     /// Box as `(x, y, w, h)`.
     pub const fn rect(&self) -> (f32, f32, f32, f32) {
-        (self.x, self.y, self.w, self.h)
+        self.bbox.rect()
     }
 
     /// Detector confidence for this box.
@@ -133,29 +127,46 @@ impl Keyframe {
     }
 }
 
-impl TryFrom<KeyframeTuple> for Keyframe {
-    type Error = SidecarError;
-
-    fn try_from((frame, x, y, w, h, conf): KeyframeTuple) -> Result<Self, Self::Error> {
-        Self::new(frame, x, y, w, h, conf)
-    }
-}
-
 impl From<Keyframe> for KeyframeTuple {
     fn from(k: Keyframe) -> Self {
-        (k.frame, k.x, k.y, k.w, k.h, k.conf)
+        let (x, y, w, h) = k.bbox.rect();
+        (k.frame, x, y, w, h, k.conf)
     }
 }
 
-/// Wire form of a track, checked by `TryFrom` before it becomes a [`Track`].
+/// One box at one frame: `[frame, x, y, w, h, conf]`.
+///
+/// Coordinates are pixels in the coded (unrotated) frame. `x` and `y` may be negative or
+/// reach past the frame edge after padding, but the box must touch the frame; `w` and `h` are
+/// always positive.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "Keyframe")]
+pub(super) struct KeyframeRepr(u64, f32, f32, f32, f32, Confidence);
+
+impl KeyframeRepr {
+    pub(super) fn into_keyframe(self) -> Result<Keyframe, SidecarError> {
+        let Self(frame, x, y, w, h, conf) = self;
+        Keyframe::new(frame, x, y, w, h, conf)
+    }
+}
+
+/// One object followed through the video.
+///
+/// Invariants, checked in Rust after parsing (the JSON Schema cannot express them):
+/// - 1 to 500,000 keyframes, in strictly increasing frame order;
+/// - `min_confidence`/`max_confidence` match the keyframes;
+/// - only `text_pii` tracks have an `entity_type`;
+/// - manual tracks have decision source `user`; `auto` never keeps; `creator_mark` means keep
+///   on a face track.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct TrackRepr {
+#[schemars(rename = "Track")]
+pub(super) struct TrackRepr {
     id: TrackId,
     class: TrackClass,
     #[serde(default)]
     entity_type: Option<EntityType>,
-    keyframes: Vec<Keyframe>,
+    keyframes: Vec<KeyframeRepr>,
     #[serde(default)]
     decision: Decision,
     #[serde(default)]
@@ -164,16 +175,30 @@ struct TrackRepr {
     max_confidence: Confidence,
 }
 
-/// One object followed through the video.
-///
-/// Invariants, checked on every construction and on deserialization:
-/// - at least one keyframe, in strictly increasing frame order;
-/// - `min_confidence`/`max_confidence` match the keyframes;
-/// - only `text_pii` tracks have an `entity_type`;
-/// - `keep` is never an automatic decision; `creator_mark` means keep on a face track;
-/// - manual tracks always have decision source `user`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(try_from = "TrackRepr")]
+impl TrackRepr {
+    pub(super) fn into_track(self) -> Result<Track, SidecarError> {
+        if self.keyframes.len() > MAX_KEYFRAMES_PER_TRACK {
+            return Err(SidecarError::TooLarge(Limit::KeyframesPerTrack));
+        }
+        let keyframes = self
+            .keyframes
+            .into_iter()
+            .map(KeyframeRepr::into_keyframe)
+            .collect::<Result<Vec<_>, _>>()?;
+        let parts = TrackParts {
+            id: self.id,
+            class: self.class,
+            entity_type: self.entity_type,
+            keyframes,
+            decision: self.decision,
+            decision_source: self.decision_source,
+        };
+        Track::build(parts, Some((self.min_confidence, self.max_confidence)))
+    }
+}
+
+/// One object followed through the video. See the field rules on [`Track::detected`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Track {
     id: TrackId,
     class: TrackClass,
@@ -186,6 +211,15 @@ pub struct Track {
     max_confidence: Confidence,
 }
 
+struct TrackParts {
+    id: TrackId,
+    class: TrackClass,
+    entity_type: Option<EntityType>,
+    keyframes: Vec<Keyframe>,
+    decision: Decision,
+    decision_source: DecisionSource,
+}
+
 fn confidence_range(keyframes: &[Keyframe]) -> Option<(Confidence, Confidence)> {
     let first = keyframes.first()?.conf;
     Some(keyframes.iter().fold((first, first), |(low, high), k| {
@@ -195,20 +229,25 @@ fn confidence_range(keyframes: &[Keyframe]) -> Option<(Confidence, Confidence)> 
     }))
 }
 
+/// Decision rules, checked in this order so the error names the first broken rule.
 fn check_decision(
     id: TrackId,
     class: TrackClass,
     decision: Decision,
     source: DecisionSource,
 ) -> Result<(), SidecarError> {
-    match (source, decision) {
-        (DecisionSource::Auto, Decision::Keep) => Err(SidecarError::AutoKeepNotAllowed(id)),
-        (DecisionSource::CreatorMark, Decision::Blur) => Err(SidecarError::CreatorMarkNotFace(id)),
-        (DecisionSource::CreatorMark, _) if class != TrackClass::Face => {
+    if class == TrackClass::Manual && source != DecisionSource::User {
+        return Err(SidecarError::ManualNotUser(id));
+    }
+    match source {
+        DecisionSource::Auto if decision == Decision::Keep => {
+            Err(SidecarError::AutoKeepNotAllowed(id))
+        }
+        DecisionSource::CreatorMark if class != TrackClass::Face => {
             Err(SidecarError::CreatorMarkNotFace(id))
         }
-        _ if class == TrackClass::Manual && source != DecisionSource::User => {
-            Err(SidecarError::ManualNotUser(id))
+        DecisionSource::CreatorMark if decision != Decision::Keep => {
+            Err(SidecarError::CreatorMarkNotKeep(id))
         }
         _ => Ok(()),
     }
@@ -216,107 +255,106 @@ fn check_decision(
 
 impl Track {
     fn build(
-        repr: TrackRepr,
+        parts: TrackParts,
         stored_range: Option<(Confidence, Confidence)>,
     ) -> Result<Self, SidecarError> {
-        let id = repr.id;
+        let id = parts.id;
+        if parts.keyframes.len() > MAX_KEYFRAMES_PER_TRACK {
+            return Err(SidecarError::TooLarge(Limit::KeyframesPerTrack));
+        }
         let (low, high) =
-            confidence_range(&repr.keyframes).ok_or(SidecarError::EmptyKeyframes(id))?;
-        let increasing = repr
+            confidence_range(&parts.keyframes).ok_or(SidecarError::EmptyKeyframes(id))?;
+        if !parts
             .keyframes
             .windows(2)
-            .all(|pair| pair[0].frame < pair[1].frame);
-        if !increasing {
+            .all(|pair| pair[0].frame < pair[1].frame)
+        {
             return Err(SidecarError::KeyframesNotIncreasing(id));
         }
         if stored_range.is_some_and(|stored| stored != (low, high)) {
             return Err(SidecarError::ConfidenceRangeMismatch(id));
         }
-        if repr.entity_type.is_some() && repr.class != TrackClass::TextPii {
+        if parts.entity_type.is_some() && parts.class != TrackClass::TextPii {
             return Err(SidecarError::EntityTypeNotAllowed(id));
         }
-        check_decision(id, repr.class, repr.decision, repr.decision_source)?;
+        check_decision(id, parts.class, parts.decision, parts.decision_source)?;
         Ok(Self {
             id,
-            class: repr.class,
-            entity_type: repr.entity_type,
-            keyframes: repr.keyframes,
-            decision: repr.decision,
-            decision_source: repr.decision_source,
+            class: parts.class,
+            entity_type: parts.entity_type,
+            keyframes: parts.keyframes,
+            decision: parts.decision,
+            decision_source: parts.decision_source,
             min_confidence: low,
             max_confidence: high,
         })
     }
 
-    fn to_repr(&self) -> TrackRepr {
-        TrackRepr {
+    fn parts_with(&self, keyframes: Vec<Keyframe>) -> TrackParts {
+        TrackParts {
             id: self.id,
             class: self.class,
             entity_type: self.entity_type,
-            keyframes: self.keyframes.clone(),
+            keyframes,
             decision: self.decision,
             decision_source: self.decision_source,
-            min_confidence: self.min_confidence,
-            max_confidence: self.max_confidence,
         }
     }
 
-    /// A track from the analysis pass. Its decision is `blur`, source `auto`.
+    /// A track from the analysis pass: decision `blur`, source `auto`.
+    ///
+    /// Rules: 1 to 500,000 keyframes in strictly increasing frame order; only `text_pii`
+    /// tracks have an `entity_type`.
     pub fn detected(
         id: TrackId,
         class: TrackClass,
         entity_type: Option<EntityType>,
         keyframes: Vec<Keyframe>,
     ) -> Result<Self, SidecarError> {
-        let repr = TrackRepr {
+        let parts = TrackParts {
             id,
             class,
             entity_type,
             keyframes,
             decision: Decision::Blur,
             decision_source: DecisionSource::Auto,
-            min_confidence: Confidence::CERTAIN,
-            max_confidence: Confidence::CERTAIN,
         };
-        Self::build(repr, None)
+        Self::build(parts, None)
     }
 
-    /// A box the user drew by hand. Its decision is `blur`, source `user`.
+    /// A box the user drew by hand: class `manual`, decision `blur`, source `user`.
     pub fn manual(id: TrackId, keyframes: Vec<Keyframe>) -> Result<Self, SidecarError> {
-        let repr = TrackRepr {
+        let parts = TrackParts {
             id,
             class: TrackClass::Manual,
             entity_type: None,
             keyframes,
             decision: Decision::Blur,
             decision_source: DecisionSource::User,
-            min_confidence: Confidence::CERTAIN,
-            max_confidence: Confidence::CERTAIN,
         };
-        Self::build(repr, None)
+        Self::build(parts, None)
     }
 
     /// A copy of this track with a new decision.
+    ///
+    /// Rules, in this order: manual tracks need source `user`; `auto` never keeps;
+    /// `creator_mark` only on face tracks, and only as `keep`.
     pub fn with_decision(
         &self,
         decision: Decision,
         source: DecisionSource,
     ) -> Result<Self, SidecarError> {
-        let repr = TrackRepr {
+        check_decision(self.id, self.class, decision, source)?;
+        Ok(Self {
             decision,
             decision_source: source,
-            ..self.to_repr()
-        };
-        Self::build(repr, None)
+            ..self.clone()
+        })
     }
 
     /// A copy of this track with new keyframes. The confidence range is recomputed.
     pub fn with_keyframes(&self, keyframes: Vec<Keyframe>) -> Result<Self, SidecarError> {
-        let repr = TrackRepr {
-            keyframes,
-            ..self.to_repr()
-        };
-        Self::build(repr, None)
+        Self::build(self.parts_with(keyframes), None)
     }
 
     /// Track id.
@@ -357,14 +395,5 @@ impl Track {
     /// Highest keyframe confidence.
     pub const fn max_confidence(&self) -> Confidence {
         self.max_confidence
-    }
-}
-
-impl TryFrom<TrackRepr> for Track {
-    type Error = SidecarError;
-
-    fn try_from(repr: TrackRepr) -> Result<Self, Self::Error> {
-        let stored = (repr.min_confidence, repr.max_confidence);
-        Self::build(repr, Some(stored))
     }
 }

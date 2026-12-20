@@ -5,10 +5,25 @@ use std::num::NonZeroU32;
 use crate::plugin::PluginError;
 use crate::sidecar::{Confidence, EntityType, TrackClass};
 
+pub use crate::sidecar::BoundingBox;
+
 /// Bytes per pixel in packed RGB24.
 const RGB24_BYTES_PER_PIXEL: usize = 3;
 
+fn rgb24_len(width: NonZeroU32, height: NonZeroU32) -> Result<usize, PluginError> {
+    usize::try_from(width.get())
+        .ok()
+        .zip(usize::try_from(height.get()).ok())
+        .and_then(|(w, h)| w.checked_mul(h))
+        .and_then(|pixels| pixels.checked_mul(RGB24_BYTES_PER_PIXEL))
+        .ok_or(PluginError::InvalidInput("frame dimensions too large"))
+}
+
 /// One decoded video frame in packed RGB24, rows top to bottom, no padding.
+///
+/// A frame is a reusable buffer: a [`FrameSource`](crate::plugin::FrameSource) fills the same
+/// `Frame` again and again with [`Frame::reset`] and [`Frame::data_mut`], so decoding does not
+/// allocate per frame. The buffer length always equals `width * height * 3`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     index: u64,
@@ -25,12 +40,7 @@ impl Frame {
         height: NonZeroU32,
         data: Vec<u8>,
     ) -> Result<Self, PluginError> {
-        let expected = usize::try_from(width.get())
-            .ok()
-            .zip(usize::try_from(height.get()).ok())
-            .and_then(|(w, h)| w.checked_mul(h))
-            .and_then(|pixels| pixels.checked_mul(RGB24_BYTES_PER_PIXEL));
-        if expected != Some(data.len()) {
+        if rgb24_len(width, height)? != data.len() {
             return Err(PluginError::InvalidInput(
                 "frame buffer size does not match dimensions",
             ));
@@ -41,6 +51,29 @@ impl Frame {
             height,
             data,
         })
+    }
+
+    /// A black frame with index 0, ready to be filled by a source.
+    pub fn blank_rgb24(width: NonZeroU32, height: NonZeroU32) -> Result<Self, PluginError> {
+        let len = rgb24_len(width, height)?;
+        Self::rgb24(0, width, height, vec![0; len])
+    }
+
+    /// Prepares the buffer for the next frame, reusing its allocation where it fits.
+    ///
+    /// Pixel contents are unspecified afterwards; the caller overwrites them.
+    pub fn reset(
+        &mut self,
+        index: u64,
+        width: NonZeroU32,
+        height: NonZeroU32,
+    ) -> Result<(), PluginError> {
+        let len = rgb24_len(width, height)?;
+        self.data.resize(len, 0);
+        self.index = index;
+        self.width = width;
+        self.height = height;
+        Ok(())
     }
 
     /// Frame number (0-based, in decode order).
@@ -62,32 +95,10 @@ impl Frame {
     pub fn data(&self) -> &[u8] {
         &self.data
     }
-}
 
-/// An axis-aligned box in frame pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BoundingBox {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-impl BoundingBox {
-    /// Checks that all values are finite and the size is positive.
-    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Result<Self, PluginError> {
-        let finite = [x, y, w, h].iter().all(|value| value.is_finite());
-        if !finite || w <= 0.0 || h <= 0.0 {
-            return Err(PluginError::InvalidInput(
-                "box must be finite with positive size",
-            ));
-        }
-        Ok(Self { x, y, w, h })
-    }
-
-    /// Box as `(x, y, w, h)`.
-    pub const fn rect(&self) -> (f32, f32, f32, f32) {
-        (self.x, self.y, self.w, self.h)
+    /// Pixel bytes, for a source to fill. The length cannot change.
+    pub fn data_mut(&mut self) -> &mut [u8] {
+        &mut self.data
     }
 }
 
