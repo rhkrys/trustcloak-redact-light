@@ -1,0 +1,102 @@
+{
+  "header": {
+    "schema_version": 1,
+    "app_version": "0.1.0",
+    "source": {
+      "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "duration_ms": 12012,
+      "fps": { "num": 30000, "den": 1001 },
+      "width": 1920,
+      "height": 1080,
+      "rotation": 0
+    },
+    "settings": {
+      "profile": "default",
+      "faces": true,
+      "text": "patterns",
+      "plates": true,
+      "face_min_confidence": 0.35,
+      "face_sample_every": 3,
+      "text_sample_every": 10,
+      "box_padding_percent": 20,
+      "hold_frames": 8
+    },
+    "models": [
+      {
+        "id": "blazeface-full-range",
+        "version": "1.0.0",
+        "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"
+      },
+      {
+        "id": "pp-ocrv4-det",
+        "version": "4.0",
+        "sha256": "fd61b7b8f4c6c0e7b8e5d4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "id": 1,
+      "class": "face",
+      "keyframes": [
+        [0, 100.0, 120.0, 80.0, 96.0, 0.91],
+        [3, 104.0, 121.0, 80.0, 96.0, 0.88]
+      ],
+      "decision": "blur",
+      "decision_source": "auto",
+      "min_confidence": 0.88,
+      "max_confidence": 0.91
+    },
+    {
+      "id": 2,
+      "class": "face",
+      "keyframes": [[0, 900.5, 300.0, 40.0, 48.0, 0.42]],
+      "min_confidence": 0.42,
+      "max_confidence": 0.42
+    },
+    {
+      "id": 3,
+      "class": "text_pii",
+      "entity_type": "EMAIL",
+      "keyframes": [
+        [10, 200.0, 800.0, 320.0, 28.0, 0.97],
+        [20, 200.0, 800.0, 320.0, 28.0, 0.95]
+      ],
+      "decision": "blur",
+      "decision_source": "auto",
+      "min_confidence": 0.95,
+      "max_confidence": 0.97
+    },
+    {
+      "id": 4,
+      "class": "plate",
+      "keyframes": [[30, 1400.0, 700.0, 120.0, 40.0, 0.6]],
+      "decision": "blur",
+      "decision_source": "auto",
+      "min_confidence": 0.6,
+      "max_confidence": 0.6
+    }
+  ],
+  "revisions": [
+    {
+      "number": 1,
+      "created_at_unix_ms": 1766275200000,
+      "edits": [
+        { "op": "mark_creator", "track": 1 },
+        { "op": "set_decision", "track": 4, "decision": "keep" },
+        {
+          "op": "add_track",
+          "track": {
+            "id": 5,
+            "class": "manual",
+            "keyframes": [[30, 10.0, 10.0, 200.0, 50.0, 1.0]],
+            "decision": "blur",
+            "decision_source": "user",
+            "min_confidence": 1.0,
+            "max_confidence": 1.0
+          }
+        }
+      ]
+    }
+  ]
+}
