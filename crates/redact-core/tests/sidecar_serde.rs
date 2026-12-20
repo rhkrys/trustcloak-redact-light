@@ -26,8 +26,8 @@ fn sample_sidecar_round_trips_through_json() {
 fn fixture_round_trips_through_json() {
     let parsed = Sidecar::from_json(FIXTURE).expect("fixture parses");
 
-    let restored = Sidecar::from_json(&parsed.to_json_pretty().expect("serializes"))
-        .expect("re-parses");
+    let restored =
+        Sidecar::from_json(&parsed.to_json_pretty().expect("serializes")).expect("re-parses");
 
     assert_eq!(restored, parsed);
     assert_eq!(parsed.header().schema_version(), 1);
@@ -40,8 +40,13 @@ fn decision_defaults_to_blur() {
     assert_eq!(Decision::default(), Decision::Blur);
     assert_eq!(DecisionSource::default(), DecisionSource::Auto);
 
-    let track = Track::detected(TrackId::new(9), TrackClass::Face, None, vec![keyframe(0, 0.5)])
-        .expect("valid track");
+    let track = Track::detected(
+        TrackId::new(9),
+        TrackClass::Face,
+        None,
+        vec![keyframe(0, 0.5)],
+    )
+    .expect("valid track");
     assert_eq!(track.decision(), Decision::Blur);
     assert_eq!(track.decision_source(), DecisionSource::Auto);
 }
@@ -67,7 +72,12 @@ fn rejects_unknown_field_at_top_level() {
 
 #[test]
 fn rejects_unknown_field_in_header_source_and_settings() {
-    for pointer in ["/header", "/header/source", "/header/settings", "/header/models/0"] {
+    for pointer in [
+        "/header",
+        "/header/source",
+        "/header/settings",
+        "/header/models/0",
+    ] {
         let mut value = fixture_value();
         value
             .pointer_mut(pointer)
@@ -141,7 +151,10 @@ fn rejects_automatic_keep() {
     let mut value = fixture_value();
     value["tracks"][1]["decision"] = json!("keep");
 
-    assert!(parse(&value).is_err(), "auto source must never keep a track");
+    assert!(
+        parse(&value).is_err(),
+        "auto source must never keep a track"
+    );
 }
 
 #[test]
@@ -173,7 +186,10 @@ fn rejects_bad_keyframes() {
         let mut value = fixture_value();
         value["tracks"][1]["keyframes"] = keyframes.clone();
 
-        assert!(parse(&value).is_err(), "bad keyframes accepted: {keyframes}");
+        assert!(
+            parse(&value).is_err(),
+            "bad keyframes accepted: {keyframes}"
+        );
     }
 }
 

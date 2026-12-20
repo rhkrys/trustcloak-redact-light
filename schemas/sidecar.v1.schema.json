@@ -1,0 +1,605 @@
+{
+  "$defs": {
+    "Confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "Decision": {
+      "description": "Whether a track is blurred in the output. Blur is the default.",
+      "oneOf": [
+        {
+          "const": "blur",
+          "description": "Hide the track (fail-safe default).",
+          "type": "string"
+        },
+        {
+          "const": "keep",
+          "description": "Leave the track visible.",
+          "type": "string"
+        }
+      ]
+    },
+    "DecisionSource": {
+      "description": "Who made a track's decision.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "The analysis pass. Automatic decisions are always `blur`.",
+          "type": "string"
+        },
+        {
+          "const": "creator_mark",
+          "description": "The creator marked this face track as their own.",
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "The user changed the decision in review.",
+          "type": "string"
+        }
+      ]
+    },
+    "Edit": {
+      "description": "One change made in review.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The user sets a track to blur or keep (decision source becomes `user`).",
+          "properties": {
+            "decision": {
+              "$ref": "#/$defs/Decision",
+              "description": "New decision."
+            },
+            "op": {
+              "const": "set_decision",
+              "type": "string"
+            },
+            "track": {
+              "$ref": "#/$defs/TrackId",
+              "description": "Track to change."
+            }
+          },
+          "required": [
+            "op",
+            "track",
+            "decision"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The creator marks a face track as their own face (keep, source `creator_mark`).",
+          "properties": {
+            "op": {
+              "const": "mark_creator",
+              "type": "string"
+            },
+            "track": {
+              "$ref": "#/$defs/TrackId",
+              "description": "Face track to keep."
+            }
+          },
+          "required": [
+            "op",
+            "track"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user adds a hand-drawn track. It must be a manual track with a new id.",
+          "properties": {
+            "op": {
+              "const": "add_track",
+              "type": "string"
+            },
+            "track": {
+              "$ref": "#/$defs/Track",
+              "description": "The new track."
+            }
+          },
+          "required": [
+            "op",
+            "track"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user moves or resizes a track's boxes.",
+          "properties": {
+            "keyframes": {
+              "description": "Its new keyframes.",
+              "items": {
+                "$ref": "#/$defs/Keyframe"
+              },
+              "type": "array"
+            },
+            "op": {
+              "const": "replace_keyframes",
+              "type": "string"
+            },
+            "track": {
+              "$ref": "#/$defs/TrackId",
+              "description": "Track to change."
+            }
+          },
+          "required": [
+            "op",
+            "track",
+            "keyframes"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EntityType": {
+      "description": "Kind of personal detail a `text_pii` track hides. The text itself is never stored.",
+      "oneOf": [
+        {
+          "const": "EMAIL",
+          "description": "E-mail address.",
+          "type": "string"
+        },
+        {
+          "const": "PHONE",
+          "description": "Phone number.",
+          "type": "string"
+        },
+        {
+          "const": "CARD",
+          "description": "Payment card number (Luhn checked).",
+          "type": "string"
+        },
+        {
+          "const": "IBAN",
+          "description": "IBAN.",
+          "type": "string"
+        },
+        {
+          "const": "IP",
+          "description": "IPv4 or IPv6 address.",
+          "type": "string"
+        },
+        {
+          "const": "URL_TOKEN",
+          "description": "URL that carries a token or secret.",
+          "type": "string"
+        },
+        {
+          "const": "API_KEY",
+          "description": "API key or other secret.",
+          "type": "string"
+        }
+      ]
+    },
+    "FrameRate": {
+      "additionalProperties": false,
+      "description": "Average frame rate as a fraction, for example 30000/1001.",
+      "properties": {
+        "den": {
+          "description": "Denominator.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "num": {
+          "description": "Numerator.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "num",
+        "den"
+      ],
+      "type": "object"
+    },
+    "Header": {
+      "additionalProperties": false,
+      "description": "Sidecar header.",
+      "properties": {
+        "app_version": {
+          "$ref": "#/$defs/Version",
+          "description": "Version of the app that wrote the analysis."
+        },
+        "models": {
+          "description": "Models used for analysis.",
+          "items": {
+            "$ref": "#/$defs/ModelRef"
+          },
+          "type": "array"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "settings": {
+          "$ref": "#/$defs/Settings",
+          "description": "Settings used for analysis."
+        },
+        "source": {
+          "$ref": "#/$defs/SourceInfo",
+          "description": "Facts about the source video."
+        }
+      },
+      "required": [
+        "schema_version",
+        "app_version",
+        "source",
+        "settings",
+        "models"
+      ],
+      "type": "object"
+    },
+    "Keyframe": {
+      "description": "One box at one frame: `[frame, x, y, w, h, conf]` in JSON.\n\nCoordinates are pixels in the coded (unrotated) frame. `x` and `y` may be negative or\nreach past the frame edge after padding; `w` and `h` are always positive.",
+      "maxItems": 6,
+      "minItems": 6,
+      "prefixItems": [
+        {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "format": "float",
+          "type": "number"
+        },
+        {
+          "format": "float",
+          "type": "number"
+        },
+        {
+          "format": "float",
+          "type": "number"
+        },
+        {
+          "format": "float",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/Confidence"
+        }
+      ],
+      "type": "array"
+    },
+    "ModelId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "type": "string"
+    },
+    "ModelRef": {
+      "additionalProperties": false,
+      "description": "A model file used during analysis, pinned by hash.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ModelId",
+          "description": "Registry id of the model."
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256",
+          "description": "SHA-256 of the model file."
+        },
+        "version": {
+          "$ref": "#/$defs/Version",
+          "description": "Model version."
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ProfileId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "type": "string"
+    },
+    "Revision": {
+      "additionalProperties": false,
+      "description": "A numbered group of edits. Revisions are only ever appended, never changed or removed.",
+      "properties": {
+        "created_at_unix_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "edits": {
+          "items": {
+            "$ref": "#/$defs/Edit"
+          },
+          "type": "array"
+        },
+        "number": {
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "created_at_unix_ms",
+        "edits"
+      ],
+      "type": "object"
+    },
+    "Rotation": {
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "type": "integer"
+    },
+    "SchemaVersion": {
+      "const": 1,
+      "type": "integer"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "description": "Analysis settings the sidecar was produced with.",
+      "properties": {
+        "box_padding_percent": {
+          "description": "Padding added around each box, in percent of its size.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "face_min_confidence": {
+          "$ref": "#/$defs/Confidence",
+          "description": "Lowest face detector score that still counts as a face."
+        },
+        "face_sample_every": {
+          "description": "Run the face detector every N frames.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "faces": {
+          "description": "Detect faces.",
+          "type": "boolean"
+        },
+        "hold_frames": {
+          "description": "Frames a box is held after its track is lost.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "plates": {
+          "description": "Detect licence plates.",
+          "type": "boolean"
+        },
+        "profile": {
+          "$ref": "#/$defs/ProfileId",
+          "description": "Profile that supplied the defaults."
+        },
+        "text": {
+          "$ref": "#/$defs/TextMode",
+          "description": "Text redaction mode."
+        },
+        "text_sample_every": {
+          "description": "Run OCR and the plate detector every N frames.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "profile",
+        "faces",
+        "text",
+        "plates",
+        "face_min_confidence",
+        "face_sample_every",
+        "text_sample_every",
+        "box_padding_percent",
+        "hold_frames"
+      ],
+      "type": "object"
+    },
+    "Sha256": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "SourceInfo": {
+      "additionalProperties": false,
+      "description": "Facts about the source video, read with ffprobe before analysis.",
+      "properties": {
+        "duration_ms": {
+          "description": "Duration in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fps": {
+          "$ref": "#/$defs/FrameRate",
+          "description": "Average frame rate."
+        },
+        "height": {
+          "description": "Coded height in pixels.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rotation": {
+          "$ref": "#/$defs/Rotation",
+          "description": "Display rotation."
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256",
+          "description": "SHA-256 of the original file, so a sidecar is never applied to the wrong video."
+        },
+        "width": {
+          "description": "Coded width in pixels.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sha256",
+        "duration_ms",
+        "fps",
+        "width",
+        "height",
+        "rotation"
+      ],
+      "type": "object"
+    },
+    "TextMode": {
+      "description": "What on-screen text is redacted.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No text redaction.",
+          "type": "string"
+        },
+        {
+          "const": "patterns",
+          "description": "Only text matching a personal-detail pattern (e-mail, phone, card ...).",
+          "type": "string"
+        },
+        {
+          "const": "all_text",
+          "description": "Every detected line of text.",
+          "type": "string"
+        }
+      ]
+    },
+    "Track": {
+      "additionalProperties": false,
+      "description": "One object followed through the video.\n\nInvariants, checked on every construction and on deserialization:\n- at least one keyframe, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- `keep` is never an automatic decision; `creator_mark` means keep on a face track;\n- manual tracks always have decision source `user`.",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/TrackClass"
+        },
+        "decision": {
+          "$ref": "#/$defs/Decision",
+          "default": "blur"
+        },
+        "decision_source": {
+          "$ref": "#/$defs/DecisionSource",
+          "default": "auto"
+        },
+        "entity_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntityType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "$ref": "#/$defs/TrackId"
+        },
+        "keyframes": {
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          },
+          "type": "array"
+        },
+        "max_confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "min_confidence": {
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "id",
+        "class",
+        "keyframes",
+        "min_confidence",
+        "max_confidence"
+      ],
+      "type": "object"
+    },
+    "TrackClass": {
+      "description": "What kind of thing a track follows.",
+      "oneOf": [
+        {
+          "const": "face",
+          "description": "A face found by the face detector.",
+          "type": "string"
+        },
+        {
+          "const": "plate",
+          "description": "A licence plate.",
+          "type": "string"
+        },
+        {
+          "const": "text_pii",
+          "description": "On-screen text that matched a personal-detail pattern. See `entity_type`.",
+          "type": "string"
+        },
+        {
+          "const": "text_any",
+          "description": "On-screen text redacted because \"blur all text\" was on.",
+          "type": "string"
+        },
+        {
+          "const": "person_head",
+          "description": "A head region from the person detector, used when the face is too small or turned away.",
+          "type": "string"
+        },
+        {
+          "const": "manual",
+          "description": "A box drawn by the user.",
+          "type": "string"
+        }
+      ]
+    },
+    "TrackId": {
+      "description": "Identifier of a track, unique within one sidecar.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Version": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[0-9]+(\\.[0-9]+){0,3}(-(alpha|beta|rc)(\\.[0-9]+)?)?$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "TrustCloak Redact Light sidecar, schema v1.\n\nBuilt with [`Sidecar::new`], edited only by appending revisions with\n[`Sidecar::with_revision`], which returns a new value.",
+  "properties": {
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "revisions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Revision"
+      },
+      "type": "array"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/Track"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "header",
+    "tracks"
+  ],
+  "title": "Sidecar",
+  "type": "object"
+}

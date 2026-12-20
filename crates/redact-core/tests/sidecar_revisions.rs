@@ -28,13 +28,22 @@ fn appending_a_revision_returns_a_new_sidecar_and_leaves_the_original_alone() {
     assert_eq!(edited.revisions().len(), 1);
     assert_eq!(edited.revisions()[0].number(), 1);
     assert_eq!(edited.revisions()[0].created_at_unix_ms(), T0);
-    assert_eq!(edited.tracks(), original.tracks(), "analysis tracks never change");
+    assert_eq!(
+        edited.tracks(),
+        original.tracks(),
+        "analysis tracks never change"
+    );
 }
 
 #[test]
 fn revision_numbers_increase_by_one_and_earlier_revisions_are_kept() {
     let first = sample_sidecar()
-        .with_revision(T0, vec![Edit::MarkCreator { track: TrackId::new(1) }])
+        .with_revision(
+            T0,
+            vec![Edit::MarkCreator {
+                track: TrackId::new(1),
+            }],
+        )
         .expect("valid edit");
 
     let second = first
@@ -67,7 +76,12 @@ fn extends_is_false_when_history_was_rewritten() {
         )
         .expect("valid edit");
     let other = base
-        .with_revision(T0, vec![Edit::MarkCreator { track: TrackId::new(1) }])
+        .with_revision(
+            T0,
+            vec![Edit::MarkCreator {
+                track: TrackId::new(1),
+            }],
+        )
         .expect("valid edit");
 
     assert!(keep.extends(&base));
@@ -136,7 +150,12 @@ fn edit_on_unknown_track_is_rejected() {
 
 #[test]
 fn mark_creator_only_works_on_face_tracks() {
-    let result = sample_sidecar().with_revision(T0, vec![Edit::MarkCreator { track: TrackId::new(2) }]);
+    let result = sample_sidecar().with_revision(
+        T0,
+        vec![Edit::MarkCreator {
+            track: TrackId::new(2),
+        }],
+    );
 
     assert!(matches!(result, Err(SidecarError::CreatorMarkNotFace(_))));
 }
@@ -151,7 +170,10 @@ fn added_track_must_be_manual_and_new() {
     )
     .expect("valid track");
     let not_manual = sample_sidecar().with_revision(T0, vec![Edit::AddTrack { track: detected }]);
-    assert!(matches!(not_manual, Err(SidecarError::AddedTrackNotManual(_))));
+    assert!(matches!(
+        not_manual,
+        Err(SidecarError::AddedTrackNotManual(_))
+    ));
 
     let box_frame = Keyframe::manual(0, 1.0, 1.0, 5.0, 5.0).expect("valid manual keyframe");
     let duplicate = Track::manual(TrackId::new(1), vec![box_frame]).expect("valid manual track");

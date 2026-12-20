@@ -5,8 +5,8 @@ mod common;
 use common::{conf, header};
 use redact_core::frame::{BoundingBox, Detection, Frame};
 use redact_core::plugin::{
-    Detector, EntityMatch, EventHook, FrameSource, OutputSink, PipelineEvent, PluginError,
-    Profile, Stage, TextClassifier,
+    Detector, EntityMatch, EventHook, FrameSource, OutputSink, PipelineEvent, PluginError, Profile,
+    Stage, TextClassifier,
 };
 use redact_core::sidecar::{EntityType, ModelRef, ProfileId, Settings, SourceInfo, TrackClass};
 
@@ -73,7 +73,10 @@ struct RecordingHook {
 
 impl EventHook for RecordingHook {
     fn on_event(&self, event: &PipelineEvent) -> Result<(), PluginError> {
-        self.events.lock().expect("not poisoned").push(event.clone());
+        self.events
+            .lock()
+            .expect("not poisoned")
+            .push(event.clone());
         Ok(())
     }
 }
@@ -91,7 +94,12 @@ impl Detector for FixedDetector {
 
     fn detect(&mut self, _frame: &Frame) -> Result<Vec<Detection>, PluginError> {
         let bbox = BoundingBox::new(0.0, 0.0, 1.0, 1.0)?;
-        Ok(vec![Detection::new(TrackClass::Face, None, bbox, conf(0.9))?])
+        Ok(vec![Detection::new(
+            TrackClass::Face,
+            None,
+            bbox,
+            conf(0.9),
+        )?])
     }
 }
 
@@ -107,7 +115,12 @@ impl TextClassifier for AtSignClassifier {
         if !text.contains('@') {
             return Ok(Vec::new());
         }
-        Ok(vec![EntityMatch::new(EntityType::Email, 0, text.len(), conf(1.0))?])
+        Ok(vec![EntityMatch::new(
+            EntityType::Email,
+            0,
+            text.len(),
+            conf(1.0),
+        )?])
     }
 }
 
@@ -139,7 +152,9 @@ fn profile_and_event_hook_work_as_trait_objects() {
     let as_dyn: &dyn EventHook = &hook;
 
     as_dyn
-        .on_event(&PipelineEvent::Started { stage: Stage::Analyse })
+        .on_event(&PipelineEvent::Started {
+            stage: Stage::Analyse,
+        })
         .expect("hook works");
 
     assert_eq!(profile.id().as_str(), "default");
@@ -150,7 +165,9 @@ fn profile_and_event_hook_work_as_trait_objects() {
 fn text_classifier_returns_byte_ranges_not_text() {
     let mut classifier: Box<dyn TextClassifier> = Box::new(AtSignClassifier);
 
-    let matches = classifier.classify("mail alice@example.com").expect("classifies");
+    let matches = classifier
+        .classify("mail alice@example.com")
+        .expect("classifies");
 
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].entity_type(), EntityType::Email);

@@ -118,7 +118,9 @@ fn check_schema_node(map: &serde_json::Map<String, Value>, path: &str, problems:
             .and_then(Value::as_object)
             .is_some_and(|items| has_type(items, "number") || has_type(items, "integer"));
         if items_are_numbers {
-            problems.push(format!("{path}: unbounded number array (could hold an embedding)"));
+            problems.push(format!(
+                "{path}: unbounded number array (could hold an embedding)"
+            ));
         }
     }
     if let Some(Value::Object(properties)) = map.get("properties") {
