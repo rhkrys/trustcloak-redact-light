@@ -1,1 +1,14 @@
+# Rust build output
 /target/
+
+# macOS
+.DS_Store
+
+# Videos: never commit footage, except small test fixtures
+*.mp4
+!**/fixtures/**/*.mp4
+
+# Downloaded model weights and caches
+models/cache/
+*.onnx
+.cache/
