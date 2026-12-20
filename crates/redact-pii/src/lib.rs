@@ -1,0 +1,14 @@
+//! Pattern classifier for on-screen text: emails, phone numbers, card numbers (Luhn), IBANs, IP
+//! addresses and secrets. Recognised strings stay in memory and are never stored.
+//!
+//! Placeholder crate created by task T01. It holds no logic yet.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crate_name_matches_package() {
+        assert_eq!(CRATE_NAME, "redact-pii");
+    }
+}
