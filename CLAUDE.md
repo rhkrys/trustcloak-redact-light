@@ -26,6 +26,7 @@ cargo test --workspace            # or: cargo nextest run --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 cargo run -p redact-cli -- --help
+scripts/check-licences.sh         # cargo-deny licence gate (docs/licensing.md)
 ```
 
 ## Plan
