@@ -1,6 +1,9 @@
-//! The plug-in traits can be implemented by simple test doubles and used as trait objects.
+//! The plug-in traits can be implemented by simple test doubles, used as trait objects, and
+//! run without allocating per frame.
 
 mod common;
+
+use std::io;
 
 use common::{conf, header};
 use redact_core::frame::{BoundingBox, Detection, Frame};
@@ -10,26 +13,29 @@ use redact_core::plugin::{
 };
 use redact_core::sidecar::{EntityType, ModelRef, ProfileId, Settings, SourceInfo, TrackClass};
 
-fn frame(index: u64) -> Frame {
-    Frame::rgb24(index, common::nz(2), common::nz(2), vec![0; 12]).expect("valid frame")
-}
+const SECRET: &str = "alice@example.com";
 
-struct VecSource {
+/// Produces `remaining` grey 2x2 frames, writing into the caller's buffer.
+struct GreySource {
     info: SourceInfo,
-    frames: Vec<Frame>,
+    next_index: u64,
+    remaining: u64,
 }
 
-impl FrameSource for VecSource {
+impl FrameSource for GreySource {
     fn source_info(&self) -> &SourceInfo {
         &self.info
     }
 
-    fn next_frame(&mut self) -> Result<Option<Frame>, PluginError> {
-        if self.frames.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(self.frames.remove(0)))
+    fn next_frame(&mut self, frame: &mut Frame) -> Result<bool, PluginError> {
+        if self.remaining == 0 {
+            return Ok(false);
         }
+        frame.reset(self.next_index, common::nz(2), common::nz(2))?;
+        frame.data_mut().fill(128);
+        self.next_index += 1;
+        self.remaining -= 1;
+        Ok(true)
     }
 }
 
@@ -75,7 +81,7 @@ impl EventHook for RecordingHook {
     fn on_event(&self, event: &PipelineEvent) -> Result<(), PluginError> {
         self.events
             .lock()
-            .expect("not poisoned")
+            .map_err(|_| PluginError::Backend("hook lock poisoned"))?
             .push(event.clone());
         Ok(())
     }
@@ -92,18 +98,14 @@ impl Detector for FixedDetector {
         &[TrackClass::Face]
     }
 
-    fn detect(&mut self, _frame: &Frame) -> Result<Vec<Detection>, PluginError> {
+    fn detect(&mut self, _frame: &Frame, out: &mut Vec<Detection>) -> Result<(), PluginError> {
         let bbox = BoundingBox::new(0.0, 0.0, 1.0, 1.0)?;
-        Ok(vec![Detection::new(
-            TrackClass::Face,
-            None,
-            bbox,
-            conf(0.9),
-        )?])
+        out.push(Detection::new(TrackClass::Face, None, bbox, conf(0.9))?);
+        Ok(())
     }
 }
 
-/// Finds the first `@` and reports the whole string as one e-mail match.
+/// Reports the whole string as one e-mail match when it contains `@`.
 struct AtSignClassifier;
 
 impl TextClassifier for AtSignClassifier {
@@ -111,38 +113,73 @@ impl TextClassifier for AtSignClassifier {
         &[EntityType::Email]
     }
 
-    fn classify(&mut self, text: &str) -> Result<Vec<EntityMatch>, PluginError> {
-        if !text.contains('@') {
-            return Ok(Vec::new());
+    fn classify(&mut self, text: &str, out: &mut Vec<EntityMatch>) -> Result<(), PluginError> {
+        if text.contains('@') {
+            out.push(EntityMatch::new(
+                EntityType::Email,
+                0,
+                text.len(),
+                conf(1.0),
+            )?);
         }
-        Ok(vec![EntityMatch::new(
-            EntityType::Email,
-            0,
-            text.len(),
-            conf(1.0),
-        )?])
+        Ok(())
     }
 }
 
+fn assert_send_sync<T: ?Sized + Send + Sync>() {}
+
 #[test]
-fn source_detector_and_sink_work_as_trait_objects() {
-    let mut source: Box<dyn FrameSource> = Box::new(VecSource {
+fn every_trait_object_is_send_and_sync() {
+    assert_send_sync::<dyn FrameSource>();
+    assert_send_sync::<dyn OutputSink>();
+    assert_send_sync::<dyn Profile>();
+    assert_send_sync::<dyn EventHook>();
+    assert_send_sync::<dyn Detector>();
+    assert_send_sync::<dyn TextClassifier>();
+}
+
+#[test]
+fn pipeline_reuses_one_frame_buffer_and_one_detection_list() {
+    let mut source: Box<dyn FrameSource> = Box::new(GreySource {
         info: header().source,
-        frames: vec![frame(0), frame(1)],
+        next_index: 0,
+        remaining: 3,
     });
     let mut detector: Box<dyn Detector> = Box::new(FixedDetector);
-    let mut sink = CountingSink::default();
-    let mut detections = 0;
+    let mut sink: Box<dyn OutputSink> = Box::new(CountingSink::default());
+    let mut frame = Frame::blank_rgb24(common::nz(2), common::nz(2)).expect("valid frame");
+    let buffer = frame.data().as_ptr();
+    let mut detections = Vec::with_capacity(4);
+    let mut total = 0;
 
-    while let Some(next) = source.next_frame().expect("source works") {
-        detections += detector.detect(&next).expect("detector works").len();
-        sink.write_frame(&next).expect("sink works");
+    while source.next_frame(&mut frame).expect("source works") {
+        detections.clear();
+        detector
+            .detect(&frame, &mut detections)
+            .expect("detector works");
+        total += detections.len();
+        sink.write_frame(&frame).expect("sink works");
     }
     sink.finish().expect("finish works");
 
-    assert_eq!(detections, 2);
-    assert_eq!(sink.written, 2);
-    assert!(sink.write_frame(&frame(2)).is_err());
+    assert_eq!(total, 3);
+    assert_eq!(frame.index(), 2);
+    assert_eq!(frame.data(), &[128; 12]);
+    assert_eq!(frame.data().as_ptr(), buffer, "buffer was reallocated");
+    assert!(sink.write_frame(&frame).is_err());
+}
+
+#[test]
+fn frame_reset_keeps_the_size_invariant() {
+    let mut frame = Frame::blank_rgb24(common::nz(4), common::nz(4)).expect("valid frame");
+
+    frame
+        .reset(9, common::nz(2), common::nz(3))
+        .expect("smaller frame");
+
+    assert_eq!(frame.index(), 9);
+    assert_eq!(frame.data().len(), 2 * 3 * 3);
+    assert_eq!(frame.data_mut().len(), 18);
 }
 
 #[test]
@@ -164,14 +201,33 @@ fn profile_and_event_hook_work_as_trait_objects() {
 #[test]
 fn text_classifier_returns_byte_ranges_not_text() {
     let mut classifier: Box<dyn TextClassifier> = Box::new(AtSignClassifier);
+    let mut matches = Vec::new();
 
-    let matches = classifier
-        .classify("mail alice@example.com")
+    classifier
+        .classify("mail alice@example.com", &mut matches)
         .expect("classifies");
 
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0].entity_type(), EntityType::Email);
     assert_eq!(matches[0].byte_range(), 0..22);
+}
+
+#[test]
+fn io_errors_keep_only_their_kind() {
+    let error = PluginError::from(io::Error::new(io::ErrorKind::BrokenPipe, SECRET));
+
+    assert_eq!(error, PluginError::Io(io::ErrorKind::BrokenPipe));
+    assert!(!error.to_string().contains(SECRET));
+    assert!(!format!("{error:?}").contains(SECRET));
+    assert!(std::error::Error::source(&error).is_none());
+}
+
+#[test]
+fn plugin_errors_are_clone_and_comparable() {
+    let error = PluginError::Backend("onnx session");
+
+    assert_eq!(error.clone(), error);
+    assert_ne!(error, PluginError::Protocol("onnx session"));
 }
 
 #[test]

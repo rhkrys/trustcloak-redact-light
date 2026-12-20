@@ -97,3 +97,17 @@ pub fn sample_sidecar() -> Sidecar {
 pub fn fixture_value() -> serde_json::Value {
     serde_json::from_str(FIXTURE).expect("fixture is JSON")
 }
+
+/// A sidecar with `tracks` face tracks of `keyframes` keyframes each, inside a 1920x1080,
+/// one-hour video.
+pub fn big_sidecar(tracks: u32, keyframes: u64) -> Sidecar {
+    let mut long_header = header();
+    long_header.source.duration_ms = 3_600_000;
+    let all: Vec<Track> = (0..tracks)
+        .map(|id| {
+            let frames = (0..keyframes).map(|frame| keyframe(frame, 0.5)).collect();
+            Track::detected(TrackId::new(id), TrackClass::Face, None, frames).expect("valid track")
+        })
+        .collect();
+    Sidecar::new(long_header, all).expect("valid sidecar")
+}

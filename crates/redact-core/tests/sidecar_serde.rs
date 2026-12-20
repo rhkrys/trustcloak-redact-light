@@ -219,6 +219,8 @@ fn entity_types_use_upper_snake_case() {
         EntityType::Ip,
         EntityType::UrlToken,
         EntityType::ApiKey,
+        EntityType::Address,
+        EntityType::PersonName,
     ]
     .iter()
     .map(|entity| serde_json::to_value(entity).expect("serializes"))
@@ -234,6 +236,8 @@ fn entity_types_use_upper_snake_case() {
             json!("IP"),
             json!("URL_TOKEN"),
             json!("API_KEY"),
+            json!("ADDRESS"),
+            json!("PERSON_NAME"),
         ]
     );
 }
