@@ -30,5 +30,5 @@ cargo run -p redact-cli -- --help
 
 ## Plan
 
-Goals, plan and task list live in the planning folder (GOALS.md, PLAN.md, TASKS.md). Work one
+Goals, plan and task list (GOALS.md, PLAN.md, TASKS.md) live in a planning folder outside this repo. Work one
 task at a time, test first, and keep each PR to its task's scope.
