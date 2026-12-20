@@ -60,8 +60,16 @@ scripts/generate-notices.sh    # regenerates THIRD_PARTY_NOTICES.md
 ```
 
 The checks need network access (crates.io index and the advisory database).
-CI runs the same `cargo deny` checks on every push and pull request
-(`.github/workflows/licence-check.yml`).
+A GitHub Actions workflow that runs the same `cargo deny` checks on every
+pull request is being added separately; until it lands, run the scripts above
+before opening a pull request.
+
+Known limits: cargo-deny reads declared licences only. Crates that build or
+link C code (`-sys` crates) can hide copyleft code, so the ffmpeg and GPL
+encoder crates are banned by name in `deny.toml`. `cargo-about` copies each
+crate's licence text but not Apache-2.0 `NOTICE` files; check those by hand
+when an Apache-2.0 crate is added. The negative test depends on the GPL-3.0
+crate `notmuch` 0.8.1 staying available on crates.io.
 
 ## Third-party notices
 

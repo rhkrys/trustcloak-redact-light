@@ -44,3 +44,6 @@ models/cache/
 *.trustcloak.json
 !**/fixtures/**/*.trustcloak.json
 creator-profile/
+
+# Local AI tooling logs (never commit)
+.rune/

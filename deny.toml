@@ -18,9 +18,11 @@ feature-depth = 1
 
 [advisories]
 # RustSec advisory database. Vulnerabilities, unsound crates and yanked
-# versions fail the check; unmaintained crates are reported for the whole graph.
+# versions fail the check. Unmaintained advisories fail only for crates this
+# workspace depends on directly, so a new notice deep in the tree does not
+# turn unrelated PRs red.
 db-urls = ["https://github.com/rustsec/advisory-db"]
-unmaintained = "all"
+unmaintained = "workspace"
 yanked = "deny"
 ignore = []
 
@@ -62,7 +64,20 @@ highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 allow = []
-deny = []
+# ffmpeg must stay a separate program and is never linked. These crates
+# declare permissive licences but build or link LGPL/GPL C code, which
+# cargo-deny cannot see, so they are banned outright.
+deny = [
+    { crate = "ffmpeg-sys", reason = "links ffmpeg; call the ffmpeg program instead" },
+    { crate = "ffmpeg-sys-next", reason = "links ffmpeg; call the ffmpeg program instead" },
+    { crate = "ffmpeg-next", reason = "links ffmpeg; call the ffmpeg program instead" },
+    { crate = "rsmpeg", reason = "links ffmpeg; call the ffmpeg program instead" },
+    { crate = "rusty_ffmpeg", reason = "links ffmpeg; call the ffmpeg program instead" },
+    { crate = "x264", reason = "GPL encoder" },
+    { crate = "x264-sys", reason = "GPL encoder" },
+    { crate = "openh264", reason = "left out of v1 (Cisco patent licence scope)" },
+    { crate = "openh264-sys2", reason = "left out of v1 (Cisco patent licence scope)" },
+]
 skip = []
 skip-tree = []
 
