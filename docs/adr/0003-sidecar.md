@@ -20,7 +20,7 @@ text read off the screen or any face data of bystanders, and when unsure we blur
     type for `text_pii` (`EMAIL`, `PHONE`, `CARD`, `IBAN`, `IP`, `URL_TOKEN`, `API_KEY`, and
     `ADDRESS`, `PERSON_NAME` for the v2 classifier),
     keyframes `[frame, x, y, w, h, conf]`, decision (`blur` by default or `keep`), decision
-    source (`auto`, `creator_mark`, `user`) and min/max confidence;
+    source (`auto`, `creator_mark`, `guest_mark`, `user`) and min/max confidence;
   - revisions: numbered, timestamped lists of edits that are only ever appended.
 - **Never stored:** recognised text, face embeddings, crops, thumbnails or any other face data.
   The types make this hard to get wrong:
@@ -42,10 +42,15 @@ text read off the screen or any face data of bystanders, and when unsure we blur
   times, keyframes inside the video, and size limits (file bytes, tracks, keyframes per track,
   revisions, edits per revision, models). Error messages never repeat input
   values other than track ids.
-- **The creator is a user-marked face track** (`decision_source: creator_mark`). v1 has no face
-  recognition model and creates no embeddings.
-- **Fail-safe rules in the types:** automatic decisions can never be `keep`; creator marks apply
-  only to face tracks; anything not decided is blurred.
+- **Creator and guests are user-marked face tracks; everyone else is blurred.** The user marks
+  face tracks as the creator (`creator_mark`, edit `mark_creator`) or as a guest who agreed to
+  appear (`guest_mark`, edit `mark_guest`). Any number of tracks may carry either mark, because
+  the tracker can split one person into several tracks; nothing tries to enforce "one person".
+  v1 has no face recognition model and creates no embeddings.
+- **Fail-safe rules in the types:** automatic decisions can never be `keep`; both marks mean
+  `keep` and apply only to face tracks; guest marks come only from review edits, never from the
+  analysis pass; setting a marked track back to `blur` clears the mark (source `user`);
+  anything not decided is blurred.
 
 ## Consequences
 
