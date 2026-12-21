@@ -118,6 +118,15 @@ pub enum SidecarError {
     /// A creator mark always means keep.
     #[error("track {0}: creator mark must have decision keep")]
     CreatorMarkNotKeep(TrackId),
+    /// Guest marks only apply to face tracks.
+    #[error("track {0}: guest mark is only allowed on a face track")]
+    GuestMarkNotFace(TrackId),
+    /// A guest mark always means keep.
+    #[error("track {0}: guest mark must have decision keep")]
+    GuestMarkNotKeep(TrackId),
+    /// Guest marks come only from review edits, never from the analysis pass.
+    #[error("track {0}: guest marks may only be set by a review edit")]
+    GuestMarkNotFromUser(TrackId),
     /// Two tracks share an id.
     #[error("duplicate track id {0}")]
     DuplicateTrackId(TrackId),

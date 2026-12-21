@@ -67,8 +67,12 @@ pub enum DecisionSource {
     /// The analysis pass. Automatic decisions are always `blur`.
     #[default]
     Auto,
-    /// The creator marked this face track as their own.
+    /// The user marked this face track as the creator. Several tracks may carry it (the
+    /// tracker can split one person into several tracks).
     CreatorMark,
+    /// The user marked this face track as a guest who agreed to appear. Several tracks may
+    /// carry it. Only review edits set it, never the analysis pass.
+    GuestMark,
     /// The user changed the decision in review.
     User,
 }
@@ -156,8 +160,9 @@ impl KeyframeRepr {
 /// - 1 to 500,000 keyframes, in strictly increasing frame order;
 /// - `min_confidence`/`max_confidence` match the keyframes;
 /// - only `text_pii` tracks have an `entity_type`;
-/// - manual tracks have decision source `user`; `auto` never keeps; `creator_mark` means keep
-///   on a face track.
+/// - manual tracks have decision source `user`; `auto` never keeps; `creator_mark` and
+///   `guest_mark` mean keep on a face track;
+/// - `guest_mark` appears only through a `mark_guest` review edit, never in `tracks`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Track")]
@@ -249,6 +254,12 @@ fn check_decision(
         DecisionSource::CreatorMark if decision != Decision::Keep => {
             Err(SidecarError::CreatorMarkNotKeep(id))
         }
+        DecisionSource::GuestMark if class != TrackClass::Face => {
+            Err(SidecarError::GuestMarkNotFace(id))
+        }
+        DecisionSource::GuestMark if decision != Decision::Keep => {
+            Err(SidecarError::GuestMarkNotKeep(id))
+        }
         _ => Ok(()),
     }
 }
@@ -338,7 +349,7 @@ impl Track {
     /// A copy of this track with a new decision.
     ///
     /// Rules, in this order: manual tracks need source `user`; `auto` never keeps;
-    /// `creator_mark` only on face tracks, and only as `keep`.
+    /// `creator_mark` and `guest_mark` only on face tracks, and only as `keep`.
     pub fn with_decision(
         &self,
         decision: Decision,

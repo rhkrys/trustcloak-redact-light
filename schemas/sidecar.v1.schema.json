@@ -30,7 +30,12 @@
         },
         {
           "const": "creator_mark",
-          "description": "The creator marked this face track as their own.",
+          "description": "The user marked this face track as the creator. Several tracks may carry it (the\ntracker can split one person into several tracks).",
+          "type": "string"
+        },
+        {
+          "const": "guest_mark",
+          "description": "The user marked this face track as a guest who agreed to appear. Several tracks may\ncarry it. Only review edits set it, never the analysis pass.",
           "type": "string"
         },
         {
@@ -67,10 +72,28 @@
         },
         {
           "additionalProperties": false,
-          "description": "The creator marks a face track as their own face (keep, source `creator_mark`).",
+          "description": "The user marks a face track as the creator (keep, source `creator_mark`).",
           "properties": {
             "op": {
               "const": "mark_creator",
+              "type": "string"
+            },
+            "track": {
+              "$ref": "#/$defs/TrackId"
+            }
+          },
+          "required": [
+            "op",
+            "track"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user marks a face track as a guest (keep, source `guest_mark`).",
+          "properties": {
+            "op": {
+              "const": "mark_guest",
               "type": "string"
             },
             "track": {
@@ -483,7 +506,7 @@
     },
     "Track": {
       "additionalProperties": false,
-      "description": "One object followed through the video.\n\nInvariants, checked in Rust after parsing (the JSON Schema cannot express them):\n- 1 to 500,000 keyframes, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- manual tracks have decision source `user`; `auto` never keeps; `creator_mark` means keep\n  on a face track.",
+      "description": "One object followed through the video.\n\nInvariants, checked in Rust after parsing (the JSON Schema cannot express them):\n- 1 to 500,000 keyframes, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- manual tracks have decision source `user`; `auto` never keeps; `creator_mark` and\n  `guest_mark` mean keep on a face track;\n- `guest_mark` appears only through a `mark_guest` review edit, never in `tracks`.",
       "properties": {
         "class": {
           "$ref": "#/$defs/TrackClass"

@@ -2,8 +2,8 @@
 //!
 //! The sidecar sits between the analyse and render passes. It holds a header, the tracks found
 //! by analysis, and an append-only list of review revisions. It never holds recognised text,
-//! face embeddings, crops or any other face data. The creator is a face track the user marked,
-//! not a stored face.
+//! face embeddings, crops or any other face data. The creator and guests are face tracks the
+//! user marked, not stored faces; everyone else is blurred.
 //!
 //! Reading is two steps: `serde` parses the JSON shape (the `*Repr` wire types, which are also
 //! the source of the JSON Schema), then Rust checks the rules the schema cannot express. Box
@@ -81,6 +81,12 @@ fn check_header(header: &Header) -> Result<(), SidecarError> {
 fn check_tracks(header: &Header, tracks: &[Arc<Track>]) -> Result<(), SidecarError> {
     if tracks.len() > MAX_TRACKS {
         return Err(SidecarError::TooLarge(Limit::Tracks));
+    }
+    if let Some(guest) = tracks
+        .iter()
+        .find(|track| track.decision_source() == DecisionSource::GuestMark)
+    {
+        return Err(SidecarError::GuestMarkNotFromUser(guest.id()));
     }
     let mut ids: Vec<TrackId> = tracks.iter().map(|track| track.id()).collect();
     ids.sort_unstable();

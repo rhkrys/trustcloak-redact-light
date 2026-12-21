@@ -23,8 +23,13 @@ pub enum Edit {
         /// New decision.
         decision: Decision,
     },
-    /// The creator marks a face track as their own face (keep, source `creator_mark`).
+    /// The user marks a face track as the creator (keep, source `creator_mark`).
     MarkCreator {
+        /// Face track to keep.
+        track: TrackId,
+    },
+    /// The user marks a face track as a guest (keep, source `guest_mark`).
+    MarkGuest {
         /// Face track to keep.
         track: TrackId,
     },
@@ -49,8 +54,10 @@ pub enum Edit {
 pub(super) enum EditRepr {
     /// The user sets a track to blur or keep (decision source becomes `user`).
     SetDecision { track: TrackId, decision: Decision },
-    /// The creator marks a face track as their own face (keep, source `creator_mark`).
+    /// The user marks a face track as the creator (keep, source `creator_mark`).
     MarkCreator { track: TrackId },
+    /// The user marks a face track as a guest (keep, source `guest_mark`).
+    MarkGuest { track: TrackId },
     /// The user adds a hand-drawn track. It must be a manual track with a new id.
     AddTrack { track: TrackRepr },
     /// The user moves or resizes a track's boxes.
@@ -65,6 +72,7 @@ impl EditRepr {
         Ok(match self {
             Self::SetDecision { track, decision } => Edit::SetDecision { track, decision },
             Self::MarkCreator { track } => Edit::MarkCreator { track },
+            Self::MarkGuest { track } => Edit::MarkGuest { track },
             Self::AddTrack { track } => Edit::AddTrack {
                 track: track.into_track()?,
             },
@@ -190,6 +198,9 @@ impl<'a> Workspace<'a> {
             }
             Edit::MarkCreator { track } => self.replace(*track, |t| {
                 t.with_decision(Decision::Keep, DecisionSource::CreatorMark)
+            }),
+            Edit::MarkGuest { track } => self.replace(*track, |t| {
+                t.with_decision(Decision::Keep, DecisionSource::GuestMark)
             }),
             Edit::AddTrack { track } => self.add(track),
             Edit::ReplaceKeyframes { track, keyframes } => {
