@@ -72,26 +72,41 @@ fn guest_mark_must_mean_keep() {
 }
 
 #[test]
-fn guest_mark_in_analysis_tracks_is_rejected_on_load() {
+fn guest_mark_from_the_user_at_analysis_time_is_allowed_on_load() {
     let mut value = fixture_value();
     value["tracks"][0]["decision"] = json!("keep");
     value["tracks"][0]["decision_source"] = json!("guest_mark");
 
+    let sidecar = Sidecar::from_json(&value.to_string()).expect("guest mark like creator mark");
+
     assert_eq!(
-        Sidecar::from_json(&value.to_string()),
-        Err(SidecarError::GuestMarkNotFromUser(TrackId::new(1)))
+        sidecar.tracks()[0].decision_source(),
+        DecisionSource::GuestMark
     );
 }
 
 #[test]
-fn guest_mark_in_analysis_tracks_is_rejected_by_the_constructor() {
-    let face = sample_sidecar().tracks()[0]
+fn creator_and_guest_marks_are_allowed_in_analysis_tracks() {
+    let face = sample_sidecar().tracks()[0].clone();
+    let creator = face
+        .with_decision(Decision::Keep, DecisionSource::CreatorMark)
+        .expect("valid");
+    let guest = big_sidecar(2, 1).tracks()[1]
         .with_decision(Decision::Keep, DecisionSource::GuestMark)
-        .expect("valid track on its own");
+        .expect("valid");
+
+    assert!(Sidecar::new(common::header(), vec![creator, guest]).is_ok());
+}
+
+#[test]
+fn automatic_keep_is_still_rejected_in_analysis_tracks() {
+    let mut value = fixture_value();
+    value["tracks"][0]["decision"] = json!("keep");
+    value["tracks"][0]["decision_source"] = json!("auto");
 
     assert_eq!(
-        Sidecar::new(common::header(), vec![face]),
-        Err(SidecarError::GuestMarkNotFromUser(TrackId::new(1)))
+        Sidecar::from_json(&value.to_string()),
+        Err(SidecarError::AutoKeepNotAllowed(TrackId::new(1)))
     );
 }
 
