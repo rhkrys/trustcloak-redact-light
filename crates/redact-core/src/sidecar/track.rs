@@ -71,7 +71,8 @@ pub enum DecisionSource {
     /// tracker can split one person into several tracks).
     CreatorMark,
     /// The user marked this face track as a guest who agreed to appear. Several tracks may
-    /// carry it. Only review edits set it, never the analysis pass.
+    /// carry it. Like `creator_mark`, it may be set at analysis time from user input (for
+    /// example CLI flags) or by a review edit, never by automatic detection.
     GuestMark,
     /// The user changed the decision in review.
     User,
@@ -161,8 +162,7 @@ impl KeyframeRepr {
 /// - `min_confidence`/`max_confidence` match the keyframes;
 /// - only `text_pii` tracks have an `entity_type`;
 /// - manual tracks have decision source `user`; `auto` never keeps; `creator_mark` and
-///   `guest_mark` mean keep on a face track;
-/// - `guest_mark` appears only through a `mark_guest` review edit, never in `tracks`.
+///   `guest_mark` mean keep on a face track and come from the user, never from detection.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "Track")]

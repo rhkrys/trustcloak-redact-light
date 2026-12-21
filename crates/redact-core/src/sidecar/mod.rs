@@ -82,12 +82,6 @@ fn check_tracks(header: &Header, tracks: &[Arc<Track>]) -> Result<(), SidecarErr
     if tracks.len() > MAX_TRACKS {
         return Err(SidecarError::TooLarge(Limit::Tracks));
     }
-    if let Some(guest) = tracks
-        .iter()
-        .find(|track| track.decision_source() == DecisionSource::GuestMark)
-    {
-        return Err(SidecarError::GuestMarkNotFromUser(guest.id()));
-    }
     let mut ids: Vec<TrackId> = tracks.iter().map(|track| track.id()).collect();
     ids.sort_unstable();
     if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {

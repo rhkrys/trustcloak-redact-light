@@ -35,7 +35,7 @@
         },
         {
           "const": "guest_mark",
-          "description": "The user marked this face track as a guest who agreed to appear. Several tracks may\ncarry it. Only review edits set it, never the analysis pass.",
+          "description": "The user marked this face track as a guest who agreed to appear. Several tracks may\ncarry it. Like `creator_mark`, it may be set at analysis time from user input (for\nexample CLI flags) or by a review edit, never by automatic detection.",
           "type": "string"
         },
         {
@@ -506,7 +506,7 @@
     },
     "Track": {
       "additionalProperties": false,
-      "description": "One object followed through the video.\n\nInvariants, checked in Rust after parsing (the JSON Schema cannot express them):\n- 1 to 500,000 keyframes, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- manual tracks have decision source `user`; `auto` never keeps; `creator_mark` and\n  `guest_mark` mean keep on a face track;\n- `guest_mark` appears only through a `mark_guest` review edit, never in `tracks`.",
+      "description": "One object followed through the video.\n\nInvariants, checked in Rust after parsing (the JSON Schema cannot express them):\n- 1 to 500,000 keyframes, in strictly increasing frame order;\n- `min_confidence`/`max_confidence` match the keyframes;\n- only `text_pii` tracks have an `entity_type`;\n- manual tracks have decision source `user`; `auto` never keeps; `creator_mark` and\n  `guest_mark` mean keep on a face track and come from the user, never from detection.",
       "properties": {
         "class": {
           "$ref": "#/$defs/TrackClass"

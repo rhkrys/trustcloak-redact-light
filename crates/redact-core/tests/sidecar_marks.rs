@@ -91,7 +91,7 @@ fn creator_and_guest_marks_are_allowed_in_analysis_tracks() {
     let creator = face
         .with_decision(Decision::Keep, DecisionSource::CreatorMark)
         .expect("valid");
-    let guest = big_sidecar(2, 1).tracks()[1]
+    let guest = big_sidecar(1, 1).tracks()[0]
         .with_decision(Decision::Keep, DecisionSource::GuestMark)
         .expect("valid");
 

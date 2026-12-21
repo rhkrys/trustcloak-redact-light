@@ -48,8 +48,8 @@ text read off the screen or any face data of bystanders, and when unsure we blur
   the tracker can split one person into several tracks; nothing tries to enforce "one person".
   v1 has no face recognition model and creates no embeddings.
 - **Fail-safe rules in the types:** automatic decisions can never be `keep`; both marks mean
-  `keep` and apply only to face tracks; guest marks come only from review edits, never from the
-  analysis pass; setting a marked track back to `blur` clears the mark (source `user`);
+  `keep` and apply only to face tracks; both marks come only from the user, either at analysis time
+  (for example CLI flags) or in review, never from automatic detection; setting a marked track back to `blur` clears the mark (source `user`);
   anything not decided is blurred.
 
 ## Consequences

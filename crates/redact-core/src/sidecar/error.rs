@@ -124,9 +124,6 @@ pub enum SidecarError {
     /// A guest mark always means keep.
     #[error("track {0}: guest mark must have decision keep")]
     GuestMarkNotKeep(TrackId),
-    /// Guest marks come only from review edits, never from the analysis pass.
-    #[error("track {0}: guest marks may only be set by a review edit")]
-    GuestMarkNotFromUser(TrackId),
     /// Two tracks share an id.
     #[error("duplicate track id {0}")]
     DuplicateTrackId(TrackId),
